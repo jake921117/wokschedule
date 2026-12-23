@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>排班小幫手</title>
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar__inner">
+      <a class="brand" href="./">
+        <span class="brand__dot" aria-hidden="true"></span>
+        <span>排班小幫手</span>
+      </a>
+      <div class="topbar__actions">
+        <a id="top-fill-link" class="btn btn--soft btn--sm" href="./fill.html">部屬月曆填班頁</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="segmented" role="tablist" aria-label="功能切換">
+      <button id="tab-schedule" type="button" class="segmented__btn is-active" role="tab" aria-selected="true" aria-controls="panel-schedule">
+        自動排班與微調
+      </button>
+      <button id="tab-settings" type="button" class="segmented__btn" role="tab" aria-selected="false" aria-controls="panel-settings">
+        排班規則設定
+      </button>
+    </div>
+
+    <div id="global-toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- 分頁一：排班與微調 -->
+    <section id="panel-schedule" role="tabpanel" aria-labelledby="tab-schedule">
+      <!-- 傳給部屬的手機月曆連結 -->
+      <div class="share-bar no-print">
+        <div>
+          <strong>傳給部屬用手機月曆填班</strong>
+          <div id="share-url-display" class="share-bar__url"></div>
+          <div class="muted">部屬點開連結在月曆勾選後按「複製填班結果」貼回群組，您把大家的回覆整段貼到下方就能自動排班。</div>
+        </div>
+        <div class="row-actions">
+          <button id="btn-copy-fill-link" type="button" class="btn btn--primary btn--sm">複製部屬填班連結</button>
+          <a id="link-open-fill" class="btn btn--sm" href="./fill.html" target="_blank" rel="noopener">預覽月曆填班頁</a>
+        </div>
+      </div>
+
+      <!-- 貼上所有人的可排時間 -->
+      <div class="card no-print">
+        <div class="card__head">
+          <div>
+            <h2>貼上所有人的可排時間</h2>
+            <p class="muted">直接把群組裡部屬回傳的文字全部貼進來（例：王小明：1/2 1030-2200，1/3休，1/5 1400-1700；沒打時間如「1/3」也視為休假），也支援匯入 CSV 或開截圖並排對照。</p>
+          </div>
+          <div class="row-actions">
+            <label for="csv-input" class="btn btn--sm">匯入 CSV</label>
+            <input id="csv-input" class="file-hidden" type="file" accept=".csv,text/csv">
+
+            <label for="img-input" class="btn btn--sm">開截圖對照</label>
+            <input id="img-input" class="file-hidden" type="file" accept="image/*">
+            <button id="btn-clear-img" type="button" class="btn btn--sm is-hidden">關閉圖片</button>
+
+            <button id="btn-sample" type="button" class="btn btn--soft btn--sm">載入範例資料</button>
+            <button id="btn-clear-text" type="button" class="btn btn--danger btn--sm">清空</button>
+          </div>
+        </div>
+
+        <div id="batch-split" class="split-box">
+          <div id="ref-img-wrap" class="is-hidden">
+            <img id="ref-img" class="ref-img" src="" alt="班表截圖對照">
+          </div>
+
+          <div class="form-stack">
+            <div class="field">
+              <label for="batch-text">人員可排時段（每行一人，自動忽略群組空白行與多餘符號）</label>
+              <textarea id="batch-text" placeholder="王小明：1/2 1030-2200，1/3休，1/5 1400-1700&#10;林小華：1/2 1030-1630，1/3，1/5 1030-1630"></textarea>
+            </div>
+            <div class="row-actions">
+              <button id="btn-run-schedule" type="button" class="btn btn--primary">自動公平排班</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="batch-issues" class="toast toast--warn is-hidden"></div>
+      </div>
+
+      <!-- 班表結果 -->
+      <div id="schedule-card" class="card is-hidden">
+        <div class="card__head">
+          <div>
+            <h2>排班結果</h2>
+            <p id="schedule-rule-desc" class="muted"></p>
+          </div>
+          <div class="row-actions no-print">
+            <button id="btn-download-png" type="button" class="btn btn--primary btn--sm">下載班表圖片 (PNG)</button>
+            <button id="btn-export-matrix-xlsx" type="button" class="btn btn--soft btn--sm">匯出矩陣班表 (Excel)</button>
+            <button id="btn-copy-text" type="button" class="btn btn--sm">複製文字班表</button>
+            <button id="btn-copy-view-link" type="button" class="btn btn--sm">複製手機查班連結</button>
+            <button id="btn-export-csv" type="button" class="btn btn--sm">下載明細 CSV</button>
+            <button id="btn-print" type="button" class="btn btn--sm">列印</button>
+          </div>
+        </div>
+
+        <div id="fairness-stats" class="stats-grid"></div>
+        <div id="violations-alert" class="toast toast--err is-hidden"></div>
+        <div id="understaffed-alert" class="toast toast--warn is-hidden"></div>
+
+        <!-- 一目了然月班表總覽圖片 -->
+        <div id="matrix-preview-box" class="matrix-box">
+          <div class="row-between">
+            <h3>月班表總覽圖片（一目了然）</h3>
+            <span class="muted">手機可左右滑動檢視，點上方「下載班表圖片」可直接存圖傳群組</span>
+          </div>
+          <div class="matrix-scroll">
+            <canvas id="matrix-canvas" class="file-hidden" aria-hidden="true"></canvas>
+            <img id="matrix-preview-img" class="matrix-img" src="" alt="月班表總覽圖片">
+          </div>
+        </div>
+
+        <div id="staff-filter-bar" class="filter-pills no-print"></div>
+        <div id="day-cards" class="day-cards"></div>
+
+        <div class="card__head">
+          <h3>每人班次與工時統計</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>人員</th>
+                <th>排班天數</th>
+                <th>早班</th>
+                <th>晚班</th>
+                <th>總工時</th>
+                <th>最高連上</th>
+                <th>單週最高工時</th>
+                <th>可排天數</th>
+              </tr>
+            </thead>
+            <tbody id="stats-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 分頁二：排班規則設定 -->
+    <section id="panel-settings" class="is-hidden" role="tabpanel" aria-labelledby="tab-settings">
+      <div class="card">
+        <div class="card__head">
+          <h2>排班規則設定</h2>
+        </div>
+        <form id="rule-form" class="form-stack">
+          <div class="grid-3">
+            <div class="field">
+              <label for="r-title">班表名稱</label>
+              <input id="r-title" type="text" maxlength="60" value="本月排班表" required>
+            </div>
+            <div class="field">
+              <label for="r-year">排班年份</label>
+              <input id="r-year" type="number" min="2020" max="2100" required>
+            </div>
+            <div class="field">
+              <label for="r-max-shift">單班人數上限</label>
+              <input id="r-max-shift" type="number" min="1" max="10" value="2" required>
+            </div>
+          </div>
+
+          <div class="grid-4">
+            <div class="field">
+              <label for="r-open">營業開始</label>
+              <input id="r-open" type="time" value="10:30" required>
+            </div>
+            <div class="field">
+              <label for="r-close">營業結束</label>
+              <input id="r-close" type="time" value="22:00" required>
+            </div>
+            <div class="field">
+              <label for="r-min-hrs">單次最短（小時）</label>
+              <input id="r-min-hrs" type="number" min="0.5" max="9" step="0.5" value="3" required>
+            </div>
+            <div class="field">
+              <label for="r-max-hrs">單日上限（小時）</label>
+              <input id="r-max-hrs" type="number" min="1" max="12" step="0.5" value="9" required>
+            </div>
+          </div>
+
+          <div class="grid-4">
+            <div class="field">
+              <label for="r-early-start">早班開始</label>
+              <input id="r-early-start" type="time" value="10:30" required>
+            </div>
+            <div class="field">
+              <label for="r-early-end">早班結束</label>
+              <input id="r-early-end" type="time" value="16:30" required>
+            </div>
+            <div class="field">
+              <label for="r-late-start">晚班開始</label>
+              <input id="r-late-start" type="time" value="15:30" required>
+            </div>
+            <div class="field">
+              <label for="r-late-end">晚班結束</label>
+              <input id="r-late-end" type="time" value="22:00" required>
+            </div>
+          </div>
+
+          <div class="grid-4">
+            <div class="field">
+              <label for="r-max-consec">最多連續上班（天）</label>
+              <input id="r-max-consec" type="number" min="1" max="6" step="1" value="4" required>
+              <p class="field__hint">預設 4 天（不可連上 5 天班）</p>
+            </div>
+            <div class="field">
+              <label for="r-max-7days">每 7 日最多上班（天）</label>
+              <input id="r-max-7days" type="number" min="1" max="6" step="1" value="5" required>
+              <p class="field__hint">勞基法第 36 條一例一休預設 5 天</p>
+            </div>
+            <div class="field">
+              <label for="r-max-week-hrs">單週工時上限（小時）</label>
+              <input id="r-max-week-hrs" type="number" min="8" max="60" step="1" value="40" required>
+              <p class="field__hint">勞基法第 30 條正常工時 40 小時</p>
+            </div>
+            <div class="field">
+              <label for="r-min-rest-hrs">換班休息間隔（小時）</label>
+              <input id="r-min-rest-hrs" type="number" min="0" max="24" step="0.5" value="11" required>
+              <p class="field__hint">勞基法第 34 條輪班間隔 11 小時</p>
+            </div>
+          </div>
+
+          <div class="row-actions">
+            <button type="submit" class="btn btn--primary">套用規則並更新分享連結</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <!-- 人工微調視窗 -->
+  <dialog id="edit-modal" class="modal">
+    <div class="row-between">
+      <h2 id="edit-title">微調當日班表</h2>
+      <button id="btn-edit-close" type="button" class="btn btn--sm">關閉</button>
+    </div>
+    <div id="edit-warn" class="toast toast--warn is-hidden"></div>
+
+    <div class="modal__section">
+      <h3 id="edit-early-title">早班</h3>
+      <div id="edit-early-list" class="slot-list"></div>
+      <div class="modal__add-grid">
+        <div class="field">
+          <label for="add-early-staff">加入人員</label>
+          <select id="add-early-staff"></select>
+        </div>
+        <div class="field">
+          <label for="add-early-start">開始</label>
+          <input id="add-early-start" type="time">
+        </div>
+        <div class="field">
+          <label for="add-early-end">結束</label>
+          <input id="add-early-end" type="time">
+        </div>
+        <button id="btn-add-early" type="button" class="btn btn--early btn--sm">加入早班</button>
+      </div>
+    </div>
+
+    <div class="modal__section">
+      <h3 id="edit-late-title">晚班</h3>
+      <div id="edit-late-list" class="slot-list"></div>
+      <div class="modal__add-grid">
+        <div class="field">
+          <label for="add-late-staff">加入人員</label>
+          <select id="add-late-staff"></select>
+        </div>
+        <div class="field">
+          <label for="add-late-start">開始</label>
+          <input id="add-late-start" type="time">
+        </div>
+        <div class="field">
+          <label for="add-late-end">結束</label>
+          <input id="add-late-end" type="time">
+        </div>
+        <button id="btn-add-late" type="button" class="btn btn--late btn--sm">加入晚班</button>
+      </div>
+    </div>
+
+    <div class="modal__actions">
+      <button id="btn-edit-cancel" type="button" class="btn">取消</button>
+      <button id="btn-edit-save" type="button" class="btn btn--primary">儲存微調</button>
+    </div>
+  </dialog>
+
+  <script src="assets/parser.js"></script>
+  <script src="assets/scheduler.js"></script>
+  <script src="assets/exporter.js"></script>
+  <script src="assets/matrix-export.js"></script>
+  <script src="assets/static-boss.js"></script>
+</body>
+</html>
